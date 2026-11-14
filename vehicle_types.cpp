@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "game_layout.hpp"
+#include "rosa_hook.hpp"
 #include "structs.h"
 
 namespace vehicle_types {
@@ -35,48 +36,48 @@ int get_count() {
   return count;
 }
 
+subhook::Hook get_by_index_hook;
+
+bool is_listed(std::size_t index) {
+  return index < game_layout::stock_vehicle_type_count ||
+         is_valid(vehicle_types[index]);
+}
+
+// replaces rosaserver's Lua::vehicleTypes::getByIndex; self is the sol::table
+// rosaserver passes by hidden reference, which it owns and we never touch
+VehicleType *get_by_index(void *, unsigned int index) {
+  if (index > game_layout::maximum_vehicle_type_index || !is_listed(index)) {
+    throw std::invalid_argument("Index out of range");
+  }
+  return &vehicle_types[index];
+}
+
+// lookups go back through vehicleTypes[i] so rosaserver pushes each object
 sol::table get_all(sol::this_state state) {
   sol::state_view lua(state);
+  sol::table lua_types = lua["vehicleTypes"];
   sol::table result = lua.create_table();
-  for (std::size_t index = 0; index < game_layout::stock_vehicle_type_count;
+  for (std::size_t index = 0; index <= game_layout::maximum_vehicle_type_index;
        ++index) {
-    result.add(&vehicle_types[index]);
-  }
-  for (std::size_t index = game_layout::stock_vehicle_type_count;
-       index <= game_layout::maximum_vehicle_type_index; ++index) {
-    if (is_valid(vehicle_types[index])) {
-      result.add(&vehicle_types[index]);
+    if (is_listed(index)) {
+      result.add(lua_types.get<sol::object>(index));
     }
   }
   return result;
 }
 
-VehicleType *get_by_name(const char *name) {
+sol::object get_by_name(const char *name, sol::this_state state) {
   if (name == nullptr) {
-    return nullptr;
+    return sol::lua_nil;
   }
   for (std::size_t index = 0; index <= game_layout::maximum_vehicle_type_index;
        ++index) {
-    if (index >= game_layout::stock_vehicle_type_count &&
-        !is_valid(vehicle_types[index])) {
-      continue;
-    }
-    if (std::strcmp(vehicle_types[index].name, name) == 0) {
-      return &vehicle_types[index];
+    if (is_listed(index) && std::strcmp(vehicle_types[index].name, name) == 0) {
+      sol::state_view lua(state);
+      return lua["vehicleTypes"].get<sol::table>().get<sol::object>(index);
     }
   }
-  return nullptr;
-}
-
-VehicleType *get_by_index(sol::table, unsigned int index) {
-  if (index > game_layout::maximum_vehicle_type_index) {
-    throw std::invalid_argument("Index out of range");
-  }
-  if (index >= game_layout::stock_vehicle_type_count &&
-      !is_valid(vehicle_types[index])) {
-    throw std::invalid_argument("Index out of range");
-  }
-  return &vehicle_types[index];
+  return sol::lua_nil;
 }
 
 void require_valid_index(int vehicle_type_index) {
@@ -110,11 +111,16 @@ void install_lua_overrides(sol::state_view lua) {
     throw std::runtime_error("vehicleTypes metatable is unavailable");
   }
 
+  rosa_hook::redirect(get_by_index_hook,
+                      rosa_hook::find_free_function(metatable["__index"],
+                                                    "vehicleTypes.__index"),
+                      reinterpret_cast<void *>(&get_by_index),
+                      "vehicleTypes.__index");
+
   lua_vehicle_types["getCount"] = &get_count;
   lua_vehicle_types["getAll"] = &get_all;
   lua_vehicle_types["getByName"] = &get_by_name;
   metatable["__len"] = &get_count;
-  metatable["__index"] = &get_by_index;
 }
 
 void load_sbv(int vehicle_type_index, const char *model_name) {

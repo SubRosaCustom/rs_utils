@@ -5,13 +5,16 @@ set(MOONJIT_ROOT "${DEPS_ROOT}/moonjit")
 set(SOL2_ROOT "${DEPS_ROOT}/sol2")
 set(MINIZ_ROOT "${DEPS_ROOT}/miniz")
 set(ROSASERVER_ROOT "${DEPS_ROOT}/rosaserver_headers")
+set(SUBHOOK_ROOT "${DEPS_ROOT}/subhook")
 
 # librosaserver_src_integration.so
 add_library(rosaserver_src_integration SHARED
     item_types.cpp
+    rosa_hook.cpp
     librosaserver_src_integration.cpp
     udp.cpp
     vehicle_types.cpp
+    "${SUBHOOK_ROOT}/subhook.c"
 )
 
 set_property(TARGET rosaserver_src_integration PROPERTY CXX_STANDARD 17)
@@ -19,12 +22,13 @@ set_property(TARGET rosaserver_src_integration PROPERTY C_VISIBILITY_PRESET hidd
 set_property(TARGET rosaserver_src_integration PROPERTY CXX_VISIBILITY_PRESET hidden)
 set_property(TARGET rosaserver_src_integration PROPERTY VISIBILITY_INLINES_HIDDEN ON)
 
-target_compile_definitions(rosaserver_src_integration PRIVATE SOL_LUAJIT)
+target_compile_definitions(rosaserver_src_integration PRIVATE SOL_LUAJIT SUBHOOK_STATIC)
 target_include_directories(rosaserver_src_integration PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}"
     "${MOONJIT_ROOT}/src"
     "${SOL2_ROOT}/include"
     "${ROSASERVER_ROOT}"
+    "${SUBHOOK_ROOT}"
 )
 target_link_libraries(rosaserver_src_integration "${MOONJIT_ROOT}/src/libluajit.so")
 

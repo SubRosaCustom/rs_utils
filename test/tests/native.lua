@@ -24,6 +24,12 @@ return function()
 	assert(not pcall(function()
 		return itemTypes[256]
 	end))
+	-- every lookup must yield rosaserver's own usertype, whichever compiler built either side
+	local stock_item = itemTypes[9]
+	assert(stock_item.index == 9 and type(stock_item.name) == "string" and stock_item.leftHandPos)
+	assert(itemTypes.getAll()[10].index == 9)
+	assert(itemTypes.getByName(stock_item.name) == stock_item)
+	assert(itemTypes.getByName("missing item type") == nil)
 
 	assert(vehicleTypes.getCount() >= 17)
 	assert(#vehicleTypes == vehicleTypes.getCount())
@@ -32,6 +38,35 @@ return function()
 	assert(not pcall(function()
 		return vehicleTypes[128]
 	end))
+	local stock_vehicle = vehicleTypes[1]
+	assert(stock_vehicle.index == 1 and type(stock_vehicle.name) == "string")
+	assert(vehicleTypes.getAll()[2].index == 1)
+	assert(vehicleTypes.getByName(stock_vehicle.name) == stock_vehicle)
+
+	-- a custom slot only needs a mass to be listed; memory.getAddressOf* is rosaserver
+	-- type-checked, so it rejects any object rosaserver did not push itself
+	local function check_custom_slot(types, slot, get_address, mass_offset, clear)
+		local base_address = get_address(types[0])
+		local custom_address = base_address + (get_address(types[1]) - base_address) * slot
+		local count = types.getCount()
+		memory.writeFloat(custom_address + mass_offset, 1)
+		local custom_type = types[slot]
+		assert(custom_type.index == slot)
+		assert(get_address(custom_type) == custom_address)
+		assert(#types == count + 1)
+		local listed = false
+		for _, listed_type in ipairs(types.getAll()) do
+			listed = listed or listed_type == custom_type
+		end
+		assert(listed)
+		clear()
+		assert(not pcall(function()
+			return types[slot]
+		end))
+	end
+
+	check_custom_slot(itemTypes, 46, memory.getAddress, 0x08, native.clearCustomItemTypeSlots)
+	check_custom_slot(vehicleTypes, 17, memory.getAddress, 0x38, native.clearCustomVehicleTypeSlots)
 
 	local tokens = {}
 	for _ = 1, 16 do

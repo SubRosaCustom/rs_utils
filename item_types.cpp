@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "game_layout.hpp"
+#include "rosa_hook.hpp"
 #include "structs.h"
 
 namespace item_types {
@@ -28,48 +29,48 @@ int get_count() {
   return count;
 }
 
+subhook::Hook get_by_index_hook;
+
+bool is_listed(std::size_t index) {
+  return index < game_layout::stock_item_type_count ||
+         is_valid(item_types[index]);
+}
+
+// replaces rosaserver's Lua::itemTypes::getByIndex; self is the sol::table
+// rosaserver passes by hidden reference, which it owns and we never touch
+ItemType *get_by_index(void *, unsigned int index) {
+  if (index > game_layout::maximum_item_type_index || !is_listed(index)) {
+    throw std::invalid_argument("Index out of range");
+  }
+  return &item_types[index];
+}
+
+// lookups go back through itemTypes[i] so rosaserver pushes each object
 sol::table get_all(sol::this_state state) {
   sol::state_view lua(state);
+  sol::table lua_types = lua["itemTypes"];
   sol::table result = lua.create_table();
-  for (std::size_t index = 0; index < game_layout::stock_item_type_count;
+  for (std::size_t index = 0; index <= game_layout::maximum_item_type_index;
        ++index) {
-    result.add(&item_types[index]);
-  }
-  for (std::size_t index = game_layout::stock_item_type_count;
-       index <= game_layout::maximum_item_type_index; ++index) {
-    if (is_valid(item_types[index])) {
-      result.add(&item_types[index]);
+    if (is_listed(index)) {
+      result.add(lua_types.get<sol::object>(index));
     }
   }
   return result;
 }
 
-ItemType *get_by_name(const char *name) {
+sol::object get_by_name(const char *name, sol::this_state state) {
   if (name == nullptr) {
-    return nullptr;
+    return sol::lua_nil;
   }
   for (std::size_t index = 0; index <= game_layout::maximum_item_type_index;
        ++index) {
-    if (index >= game_layout::stock_item_type_count &&
-        !is_valid(item_types[index])) {
-      continue;
-    }
-    if (std::strcmp(item_types[index].name, name) == 0) {
-      return &item_types[index];
+    if (is_listed(index) && std::strcmp(item_types[index].name, name) == 0) {
+      sol::state_view lua(state);
+      return lua["itemTypes"].get<sol::table>().get<sol::object>(index);
     }
   }
-  return nullptr;
-}
-
-ItemType *get_by_index(sol::table, unsigned int index) {
-  if (index > game_layout::maximum_item_type_index) {
-    throw std::invalid_argument("Index out of range");
-  }
-  if (index >= game_layout::stock_item_type_count &&
-      !is_valid(item_types[index])) {
-    throw std::invalid_argument("Index out of range");
-  }
-  return &item_types[index];
+  return sol::lua_nil;
 }
 
 } // namespace
@@ -93,11 +94,15 @@ void install_lua_overrides(sol::state_view lua) {
     throw std::runtime_error("itemTypes metatable is unavailable");
   }
 
+  rosa_hook::redirect(
+      get_by_index_hook,
+      rosa_hook::find_free_function(metatable["__index"], "itemTypes.__index"),
+      reinterpret_cast<void *>(&get_by_index), "itemTypes.__index");
+
   lua_item_types["getCount"] = &get_count;
   lua_item_types["getAll"] = &get_all;
   lua_item_types["getByName"] = &get_by_name;
   metatable["__len"] = &get_count;
-  metatable["__index"] = &get_by_index;
 }
 
 void clear_custom_slots() {
