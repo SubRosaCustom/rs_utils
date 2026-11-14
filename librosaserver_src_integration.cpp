@@ -52,6 +52,7 @@ sol::table open_library(sol::this_state state) {
   sol::table library = lua.create_table();
   library["loadITM"] = &item_types::load_itm;
   library["loadIT3"] = &item_types::load_it3;
+  library["clearCustomItemTypeSlots"] = &item_types::clear_custom_slots;
   library["loadSBV"] = &vehicle_types::load_sbv;
   library["clearCustomVehicleTypeSlots"] = &vehicle_types::clear_custom_slots;
   library["setupVehicleTypeNew"] = &vehicle_types::setup_new;
@@ -59,6 +60,7 @@ sol::table open_library(sol::this_state state) {
   library["randomToken"] = &udp::random_token;
   library["sendPacket"] = &udp::send_packet;
   library["drainSrcPackets"] = &udp::drain_src_packets;
+  library["udpStats"] = &udp::udp_stats;
   library["currentPacketEndpoint"] = &udp::current_packet_endpoint;
 
   lua["srcIntegrationNative"] = library;

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.8)
+cmake_minimum_required(VERSION 3.16)
 
 set(DEPS_ROOT "${CMAKE_CURRENT_LIST_DIR}/deps")
 set(MOONJIT_ROOT "${DEPS_ROOT}/moonjit")

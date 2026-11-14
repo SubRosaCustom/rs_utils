@@ -3,11 +3,16 @@
 #include <arpa/inet.h>
 #include <array>
 #include <cerrno>
+#include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <netinet/in.h>
-#include <random>
 #include <stdexcept>
+#include <string>
+#include <fcntl.h>
+#include <sys/random.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 #include "game_layout.hpp"
 
@@ -15,6 +20,50 @@ namespace udp {
 namespace {
 
 std::uintptr_t game_base_address = 0;
+constexpr int requested_buffer_bytes = 4 * 1024 * 1024;
+std::uint64_t send_eagain_count = 0;
+int sized_socket_descriptor = -1;
+int granted_sndbuf = 0;
+int granted_rcvbuf = 0;
+
+// Sizes the shared game socket once per descriptor. The kernel may clamp the
+// request (net.core.wmem_max/rmem_max) and reports the doubled value, so log
+// what it actually granted.
+void size_socket_buffers(int socket_descriptor) {
+  if (socket_descriptor == sized_socket_descriptor) {
+    return;
+  }
+  sized_socket_descriptor = socket_descriptor;
+  const int buffer_bytes = requested_buffer_bytes;
+  if (::setsockopt(socket_descriptor, SOL_SOCKET, SO_SNDBUF, &buffer_bytes,
+                   sizeof(buffer_bytes)) == -1) {
+    std::fprintf(stderr, "[SRC] setsockopt SO_SNDBUF failed: %s\n",
+                 std::strerror(errno));
+  }
+  if (::setsockopt(socket_descriptor, SOL_SOCKET, SO_RCVBUF, &buffer_bytes,
+                   sizeof(buffer_bytes)) == -1) {
+    std::fprintf(stderr, "[SRC] setsockopt SO_RCVBUF failed: %s\n",
+                 std::strerror(errno));
+  }
+  socklen_t option_size = sizeof(int);
+  granted_sndbuf = 0;
+  if (::getsockopt(socket_descriptor, SOL_SOCKET, SO_SNDBUF, &granted_sndbuf,
+                   &option_size) == -1) {
+    std::fprintf(stderr, "[SRC] getsockopt SO_SNDBUF failed: %s\n",
+                 std::strerror(errno));
+  }
+  option_size = sizeof(int);
+  granted_rcvbuf = 0;
+  if (::getsockopt(socket_descriptor, SOL_SOCKET, SO_RCVBUF, &granted_rcvbuf,
+                   &option_size) == -1) {
+    std::fprintf(stderr, "[SRC] getsockopt SO_RCVBUF failed: %s\n",
+                 std::strerror(errno));
+  }
+  std::fprintf(stderr,
+               "[SRC] game UDP socket buffers: requested=%d sndbuf=%d "
+               "rcvbuf=%d\n",
+               requested_buffer_bytes, granted_sndbuf, granted_rcvbuf);
+}
 
 int get_game_socket() {
   if (game_base_address == 0) {
@@ -33,6 +82,7 @@ int get_game_socket() {
   if (socket_descriptor < 0) {
     throw std::runtime_error("game UDP socket is unavailable");
   }
+  size_socket_buffers(socket_descriptor);
   return socket_descriptor;
 }
 
@@ -43,12 +93,47 @@ void locate(std::uintptr_t address) { game_base_address = address; }
 std::string random_token() {
   static constexpr char hexadecimal_digits[] = "0123456789abcdef";
 
-  std::random_device random;
+  // 128 bits straight from the OS CSPRNG; getrandom(2) first, /dev/urandom if
+  // the syscall is unavailable.
+  std::array<unsigned char, 16> bytes{};
+  std::size_t filled = 0;
+  while (filled < bytes.size()) {
+    const auto got = ::getrandom(bytes.data() + filled, bytes.size() - filled, 0);
+    if (got > 0) {
+      filled += static_cast<std::size_t>(got);
+    } else if (got == -1 && errno == EINTR) {
+      continue;
+    } else {
+      break;
+    }
+  }
+  if (filled < bytes.size()) {
+    const int descriptor = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (descriptor == -1) {
+      throw std::runtime_error(std::string("random token source unavailable: ") +
+                               std::strerror(errno));
+    }
+    while (filled < bytes.size()) {
+      const auto got =
+          ::read(descriptor, bytes.data() + filled, bytes.size() - filled);
+      if (got > 0) {
+        filled += static_cast<std::size_t>(got);
+      } else if (got == -1 && errno == EINTR) {
+        continue;
+      } else {
+        const int read_error = got == 0 ? EIO : errno;
+        ::close(descriptor);
+        throw std::runtime_error(std::string("random token read failed: ") +
+                                 std::strerror(read_error));
+      }
+    }
+    ::close(descriptor);
+  }
+
   std::string token(32, '0');
-  for (std::size_t index = 0; index < token.size(); index += 2) {
-    const auto byte = static_cast<unsigned int>(random()) & 0xffU;
-    token[index] = hexadecimal_digits[byte >> 4U];
-    token[index + 1] = hexadecimal_digits[byte & 0x0fU];
+  for (std::size_t index = 0; index < bytes.size(); ++index) {
+    token[index * 2] = hexadecimal_digits[bytes[index] >> 4U];
+    token[index * 2 + 1] = hexadecimal_digits[bytes[index] & 0x0fU];
   }
   return token;
 }
@@ -76,6 +161,7 @@ int send_packet(std::string_view address, int port, std::string_view bytes) {
                              sizeof(destination));
   if (sent == -1) {
     if (errno == EAGAIN || errno == EWOULDBLOCK) {
+      ++send_eagain_count;
       return 0;
     }
     throw std::runtime_error(std::strerror(errno));
@@ -83,6 +169,21 @@ int send_packet(std::string_view address, int port, std::string_view bytes) {
   return static_cast<int>(sent);
 }
 
+sol::table udp_stats(sol::this_state state) {
+  sol::state_view lua(state);
+  sol::table stats = lua.create_table();
+  stats["eagain"] = static_cast<double>(send_eagain_count);
+  stats["sndbuf"] = granted_sndbuf;
+  stats["rcvbuf"] = granted_rcvbuf;
+  return stats;
+}
+
+// Drains SRC datagrams only while they are at the head of the socket queue.
+// The game's own PacketReceive reads this same socket one datagram at a time,
+// and a datagram cannot be removed from the middle of the queue or put back
+// with its original source address, so the first vanilla datagram ends the
+// drain (vanillaPending) and the hook defers to the game, which consumes it.
+// SRC packets behind it are picked up on the next PacketReceive call.
 sol::table drain_src_packets(sol::this_state state) {
   static constexpr std::string_view src_magic = "7DFPSRCU";
   static constexpr std::size_t maximum_datagram_size = 1200;

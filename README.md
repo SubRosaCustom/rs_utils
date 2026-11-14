@@ -13,17 +13,21 @@ This is an integral server part of RosaServer integration for SR:C, you won't be
 - `require("librosaserver_src_integration")` installs the Lua-side `itemTypes` and `vehicleTypes` overrides.
 - The native game layout is enabled only for Sub Rosa version `38e`, reported by RosaServer as `server.versionMajor == 38` and `server.versionMinor == 4`.
 - `sendPacket` sends standalone datagrams through the game's existing UDP socket.
-- `drainSrcPackets` drains bounded SRC datagrams without consuming pending vanilla game packets.
+- `udpStats` returns `{eagain, sndbuf, rcvbuf}`: SRC sends that hit EAGAIN plus the kernel-granted socket buffer sizes. The game socket's SO_SNDBUF/SO_RCVBUF are requested at 4 MiB once and the granted values are logged to stderr.
+- `drainSrcPackets` drains bounded SRC datagrams from the head of the socket queue and stops at the first vanilla datagram (`vanillaPending`), which the game then reads itself.
 - `currentPacketEndpoint` reports the source endpoint of the current game packet.
-- `randomToken` generates the server's UDP authentication tokens.
+- `randomToken` returns 32 hex characters (128 bits) from `getrandom(2)`, falling back to `/dev/urandom`.
 - The module extends `itemTypes` access past the stock RosaServer max of 46 up to an actual max of 255.
 - The module extends `vehicleTypes` access past the stock RosaServer max of 17 up to an actual max of 127.
 - Extended item types are treated as valid when `mass > 0`.
 - Extended vehicle types are treated as valid when `mass > 0`.
 - `loadITM`, `loadIT3`, and `loadSBV` load custom item and vehicle models.
-- `clearCustomVehicleTypeSlots` clears vehicle type slots 17 through 127.
+- `clearCustomItemTypeSlots` clears item type slots 46 through 255, and `clearCustomVehicleTypeSlots` clears vehicle type slots 17 through 127. Use both with an empty snapshot to drop prior definitions.
+- `itemTypes[key]` raises an error for non-integer keys (e.g. strings).
 - `setupVehicleTypeNew` and `setupObjectTypeWeight` initialize custom vehicle type data.
 - `require("libminiz")` registers the global `miniz` table with `createZip` / `extractZip`.
+- `miniz.createZip(files[, options])` sorts entries by name and writes a fixed 1980-01-01 timestamp, so identical inputs yield byte-identical archives. `options.level` is an integer 0-10 (default 10); `options.store` is an array of extensions such as `".png"` stored uncompressed. Invalid options raise an error.
+- `miniz.extractZip(archive[, maxTotalSize])` rejects archives whose declared uncompressed total exceeds `maxTotalSize` bytes; no limit by default.
 
 ## Lua Usage
 `LD_PRELOAD` only loads the shared libraries into the process. You still need to require each module from Lua.

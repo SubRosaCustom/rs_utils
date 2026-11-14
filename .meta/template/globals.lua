@@ -33,6 +33,10 @@ function srcIntegrationNative.loadIT3(index, path) end
 ---@param model string Nonempty native model name, normally without directory or .sbv suffix.
 function srcIntegrationNative.loadSBV(index, model) end
 
+---Zero custom item slots 46-255. Existing Lua references point at the cleared memory.
+---Use only during controlled initialization/reset, before active items depend on them.
+function srcIntegrationNative.clearCustomItemTypeSlots() end
+
 ---Zero custom vehicle slots 17-127. Existing Lua references point at the cleared memory.
 ---Use only during controlled initialization/reset, before active vehicles depend on them.
 function srcIntegrationNative.clearCustomVehicleTypeSlots() end
@@ -65,6 +69,10 @@ function srcIntegrationNative.sendPacket(address, port, bytes) end
 ---@return SrcNativeDrainResult result
 function srcIntegrationNative.drainSrcPackets() end
 
+---Shared game UDP socket counters. sndbuf/rcvbuf are the kernel-granted sizes (0 until the socket is first used).
+---@return {eagain: integer, sndbuf: integer, rcvbuf: integer} stats eagain counts SRC sendPacket calls that hit EAGAIN/EWOULDBLOCK.
+function srcIntegrationNative.udpStats() end
+
 ---Read the sender endpoint of the game packet currently being processed.
 ---Use in packet handling; this is not a persistent authenticated player binding.
 ---@return SrcNativeEndpoint endpoint
@@ -74,16 +82,25 @@ function srcIntegrationNative.currentPacketEndpoint() end
 ---@class SrcMiniz
 miniz = {}
 
+---Options for miniz.createZip.
+---@class SrcMinizCreateOptions
+---@field level? integer Compression level 0-10 (0 stores). Default 10 (MZ_BEST_COMPRESSION).
+---@field store? string[] Lowercase extensions such as ".png" whose entries are stored (level 0). Matching is case-insensitive.
+
 ---Create an in-memory ZIP. Keys are archive paths and values are byte strings.
----Throws on conversion or miniz failure. The full input and output occupy memory.
+---Entries are added sorted by name (byte order) with a fixed 1980-01-01 00:00:00 timestamp,
+---so identical inputs give byte-identical archives.
+---Throws on conversion, invalid options, or miniz failure. The full input and output occupy memory.
 ---@param files table<string, string>
+---@param options? SrcMinizCreateOptions
 ---@return string archive ZIP bytes, not a filesystem path.
-function miniz.createZip(files) end
+function miniz.createZip(files, options) end
 
 ---Extract ZIP bytes into memory; directory entries are omitted.
----Duplicate entry names overwrite earlier values. No path or expansion-size policy is enforced.
----Validate names and resource limits before writing untrusted output to disk.
----Throws on conversion or miniz failure.
+---Duplicate entry names overwrite earlier values. No path policy is enforced; validate names
+---before writing untrusted output to disk. Without maxTotalSize there is no expansion limit.
+---Throws on conversion or miniz failure, or when the declared total uncompressed size exceeds maxTotalSize.
 ---@param archive string Complete ZIP bytes, not a filesystem path.
+---@param maxTotalSize? integer Optional limit in bytes on the summed declared uncompressed size.
 ---@return table<string, string> files Archive paths mapped to byte strings.
-function miniz.extractZip(archive) end
+function miniz.extractZip(archive, maxTotalSize) end

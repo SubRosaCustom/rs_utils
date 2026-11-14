@@ -100,6 +100,13 @@ void install_lua_overrides(sol::state_view lua) {
   metatable["__index"] = &get_by_index;
 }
 
+void clear_custom_slots() {
+  for (std::size_t index = game_layout::stock_item_type_count;
+       index <= game_layout::maximum_item_type_index; ++index) {
+    std::memset(&item_types[index], 0, sizeof(ItemType));
+  }
+}
+
 void load_itm(int item_type_index, const char *model_path) {
   if (item_type_index < 0 ||
       item_type_index >
