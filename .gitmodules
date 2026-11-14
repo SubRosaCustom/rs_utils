@@ -7,3 +7,6 @@
 [submodule "deps/miniz"]
 	path = deps/miniz
 	url = https://github.com/richgel999/miniz
+[submodule "deps/subhook"]
+	path = deps/subhook
+	url = https://github.com/savushkin-r-d/subhook
