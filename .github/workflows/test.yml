@@ -5,9 +5,11 @@ on:
   push:
     branches:
       - main
+      - dev
   pull_request:
     branches:
       - main
+      - dev
 
 jobs:
   test:
@@ -33,6 +35,24 @@ jobs:
       - name: Build
         run: cmake --build build --config Release
 
+      - name: Console capture test
+        run: ./build/console_capture_test
+
       - name: Test
         working-directory: test
         run: ./test
+
+      # a workflow artifact only, never a release; main still publishes through release.yml
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp build/librosaserver_src_integration.so dist/
+          cp build/libminiz.so dist/
+          cp deps/moonjit/src/libluajit.so dist/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: librosaserver_src_integration-${{ github.ref_name }}-${{ github.sha }}
+          path: dist/
+          retention-days: 30
