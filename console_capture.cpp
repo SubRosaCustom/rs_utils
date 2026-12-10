@@ -4,7 +4,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cstdint>
 #include <dlfcn.h>
+#include <link.h>
 #include <fcntl.h>
 #include <functional>
 #include <iostream>
@@ -88,12 +90,27 @@ void read_loop(State &capture) {
   }
 }
 
+// the main program comes first in dl_iterate_phdr
+int find_main_program(dl_phdr_info *info, std::size_t, void *data) {
+  *static_cast<std::uintptr_t *>(data) = info->dlpi_addr;
+  return 1;
+}
+
 // a Lua reset closes the state and dlcloses this library; the reader thread
 // and the atexit handler live in it, so it has to stay mapped
 std::string pin_library() {
   Dl_info info{};
-  if (dladdr(reinterpret_cast<void *>(&write_all), &info) == 0 || info.dli_fname == nullptr) {
+  link_map *object = nullptr;
+  if (dladdr1(reinterpret_cast<void *>(&write_all), &info, reinterpret_cast<void **>(&object),
+              RTLD_DL_LINKMAP) == 0 ||
+      info.dli_fname == nullptr || object == nullptr) {
     return "dladdr failed to name this library";
+  }
+  // linked into the executable (tests): never unloaded, and glibc refuses to dlopen a PIE
+  std::uintptr_t main_bias = 0;
+  dl_iterate_phdr(find_main_program, &main_bias);
+  if (object->l_addr == main_bias) {
+    return {};
   }
   if (dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD | RTLD_NODELETE) == nullptr) {
     const char *error = dlerror();

@@ -42,7 +42,12 @@ int main() {
   const int saved = dup(STDOUT_FILENO);
   dup2(terminal, STDOUT_FILENO);
 
-  check(console_capture::start().empty(), "capture starts");
+  const std::string start_error = console_capture::start();
+  if (!start_error.empty()) {
+    dup2(saved, STDOUT_FILENO);
+    std::fprintf(stderr, "console_capture_test: capture starts: %s\n", start_error.c_str());
+    return 1;
+  }
   check(console_capture::start().empty(), "starting twice is harmless");
   check(console_capture::active(), "capture is active");
 
