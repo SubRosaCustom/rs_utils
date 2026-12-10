@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 
 #include "console_capture.hpp"
 #include "game_layout.hpp"
@@ -31,19 +32,17 @@ void require_supported_game_version(sol::state_view lua) {
   }
 }
 
-// nil while capture is unavailable, so rs_integration can fall back to print
-sol::object drain_console_output(sol::this_state state) {
+// text and dropped byte count; text is nil while capture is unavailable, so
+// rs_integration can fall back to print
+std::tuple<sol::object, std::size_t> drain_console_output(sol::this_state state) {
   sol::state_view lua(state);
   if (!console_capture::active()) {
-    return sol::make_object(lua, sol::lua_nil);
+    return {sol::make_object(lua, sol::lua_nil), 0};
   }
   std::string text;
   std::size_t dropped = 0;
   console_capture::drain(text, dropped);
-  sol::table result = lua.create_table();
-  result["text"] = text;
-  result["dropped"] = dropped;
-  return result;
+  return {sol::make_object(lua, text), dropped};
 }
 
 std::uintptr_t get_game_base_address(sol::state_view lua) {
