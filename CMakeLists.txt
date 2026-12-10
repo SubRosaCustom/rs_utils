@@ -9,6 +9,7 @@ set(SUBHOOK_ROOT "${DEPS_ROOT}/subhook")
 
 # librosaserver_src_integration.so
 add_library(rosaserver_src_integration SHARED
+    console_capture.cpp
     item_types.cpp
     rosa_hook.cpp
     librosaserver_src_integration.cpp
@@ -30,7 +31,7 @@ target_include_directories(rosaserver_src_integration PRIVATE
     "${ROSASERVER_ROOT}"
     "${SUBHOOK_ROOT}"
 )
-target_link_libraries(rosaserver_src_integration "${MOONJIT_ROOT}/src/libluajit.so")
+target_link_libraries(rosaserver_src_integration "${MOONJIT_ROOT}/src/libluajit.so" ${CMAKE_DL_LIBS} pthread)
 
 
 # libminiz.so
@@ -55,3 +56,9 @@ target_include_directories(miniz PRIVATE
     "${MINIZ_ROOT}"
 )
 target_link_libraries(miniz "${MOONJIT_ROOT}/src/libluajit.so")
+
+# host check for stdout capture; needs no RosaServer
+add_executable(console_capture_test test/console_capture_test.cpp console_capture.cpp)
+set_property(TARGET console_capture_test PROPERTY CXX_STANDARD 17)
+target_include_directories(console_capture_test PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
+target_link_libraries(console_capture_test ${CMAKE_DL_LIBS} pthread)

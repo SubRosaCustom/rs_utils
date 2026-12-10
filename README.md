@@ -16,6 +16,7 @@ This is an integral server part of RosaServer integration for SR:C, you won't be
 - `udpStats` returns `{eagain, sndbuf, rcvbuf}`: SRC sends that hit EAGAIN plus the kernel-granted socket buffer sizes. The game socket's SO_SNDBUF/SO_RCVBUF are requested at 4 MiB once and the granted values are logged to stderr.
 - `drainSrcPackets` drains bounded SRC datagrams from the head of the socket queue and stops at the first vanilla datagram (`vanillaPending`), which the game then reads itself.
 - `currentPacketEndpoint` reports the source endpoint of the current game packet.
+- Loading the module redirects stdout (fd 1) through a pipe once per process. A native thread writes every byte straight back to the original stdout and keeps up to 1 MiB for `drainConsoleOutput`, which returns `{text, dropped}` (`dropped` counts bytes discarded before a drain) or `nil` when capture could not start. The library pins itself in memory so a Lua reset cannot unload the reader thread. Output still in the pipe when the process dies abnormally may not reach the terminal.
 - `randomToken` returns 32 hex characters (128 bits) from `getrandom(2)`, falling back to `/dev/urandom`.
 - The module extends `itemTypes` access past the stock RosaServer max of 46 up to an actual max of 255.
 - The module extends `vehicleTypes` access past the stock RosaServer max of 17 up to an actual max of 127.
